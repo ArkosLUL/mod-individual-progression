@@ -61,7 +61,7 @@ enum Events
 {
     EVENT_BERSERK                   = 1,
     EVENT_CLEAVE                    = 2,
-    EVENT_TAIL_SWEEP                = 3,
+    //EVENT_TAIL_SWEEP                = 3,
     EVENT_LIFE_DRAIN                = 4,
     EVENT_BLIZZARD                  = 5,
     EVENT_FLIGHT_START              = 6,
@@ -169,7 +169,7 @@ public:
             me->CastSpell(me, SPELL_FROST_AURA, true);
             events.ScheduleEvent(EVENT_BERSERK, 15min);
             events.ScheduleEvent(EVENT_CLEAVE, 5s);
-            events.ScheduleEvent(EVENT_TAIL_SWEEP, 10s);
+            //events.ScheduleEvent(EVENT_TAIL_SWEEP, 10s);
             events.ScheduleEvent(EVENT_LIFE_DRAIN, 17s);
             events.ScheduleEvent(EVENT_BLIZZARD, 17s);
             events.ScheduleEvent(EVENT_FLIGHT_START, 45s);
@@ -263,10 +263,10 @@ public:
                     me->CastSpell(me->GetVictim(), SPELL_CLEAVE, false);
                     events.Repeat(10s);
                     return;
-                case EVENT_TAIL_SWEEP:
-                    me->CastSpell(me, SPELL_TAIL_SWEEP, false);
-                    events.Repeat(10s);
-                    return;
+                // case EVENT_TAIL_SWEEP:
+                //     me->CastSpell(me, SPELL_TAIL_SWEEP, false);
+                //     events.Repeat(10s);
+                //     return;
                 case EVENT_LIFE_DRAIN:
                 {
                     CustomSpellValues values;
