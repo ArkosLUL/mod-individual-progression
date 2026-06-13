@@ -34,7 +34,7 @@ enum Spells
     // Fight
     SPELL_FROST_AURA                = 28531,
     SPELL_CLEAVE                    = 19983,
-    SPELL_TAIL_SWEEP                = 15847,
+    //SPELL_TAIL_SWEEP                = 15847,
     SPELL_SUMMON_BLIZZARD           = 28560,
     SPELL_LIFE_DRAIN                = 28542,
     SPELL_BERSERK                   = 26662,
