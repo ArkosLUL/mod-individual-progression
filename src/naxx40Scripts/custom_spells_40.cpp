@@ -218,7 +218,7 @@ class spell_kelthuzad_frostbolt_40 : public SpellScript
         {
             return;
         }
-        SetEffectValue(urand(2550,3450));
+        SetEffectValue(urand(2000,3000));
     }
 
     void Register() override
@@ -239,7 +239,7 @@ class spell_sapphiron_chill_40 : public AuraScript
         {
             return;
         }
-        amount = urand(3063, 3937);
+        amount = urand(1000, 1500);
     }
 
     void Register() override
@@ -260,7 +260,7 @@ class spell_sapphiron_icebolt_40 : public SpellScript
         {
             return;
         }
-        SetEffectValue(urand(2625,3375));
+        SetEffectValue(urand(1800, 2800));
     }
 
     void Register() override
