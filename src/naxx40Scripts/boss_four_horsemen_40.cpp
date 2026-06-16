@@ -56,11 +56,15 @@ enum Events
 
 enum Misc
 {
+    // Movement
+    MOVE_PHASE_NONE                    = 0,
+    MOVE_PHASE_STARTED                 = 1,
+    MOVE_PHASE_FINISHED                = 2,
     // Horseman
-    HORSEMAN_ZELIEK                     = 0,
-    HORSEMAN_BLAUMEUX                   = 1,
-    HORSEMAN_MOGRAINE                   = 2,
-    HORSEMAN_KORTHAZZ                   = 3
+    HORSEMAN_ZELIEK                    = 0,
+    HORSEMAN_BLAUMEUX                  = 1,
+    HORSEMAN_MOGRAINE                  = 2,
+    HORSEMAN_KORTHAZZ                  = 3
 };
 
 enum Spirits
@@ -91,6 +95,26 @@ enum FourHorsemen
 const uint32 TABLE_SPELL_MARK[4] = {SPELL_MARK_OF_ZELIEK, SPELL_MARK_OF_BLAUMEUX, SPELL_MARK_OF_MOGRAINE, SPELL_MARK_OF_KORTHAZZ};
 // SPIRITS
 const uint32 TABLE_SPELL_SUMMON_SPIRIT[4] = {SPELL_SUMMON_SPIRIT_ZELIEK, SPELL_SUMMON_SPIRIT_BLAUMEUX, SPELL_SUMMON_SPIRIT_MOGRAINE, SPELL_SUMMON_SPIRIT_KORTHAZZ};
+
+const Position WaypointPositions[12] =
+{
+    // Thane waypoints
+    {2542.3f, -2984.1f, 241.49f, 5.362f},
+    {2547.6f, -2999.4f, 241.34f, 5.049f},
+    {2542.9f, -3015.0f, 241.35f, 4.654f},
+    // Lady waypoints
+    {2498.3f, -2961.8f, 241.28f, 3.267f},
+    {2487.7f, -2959.2f, 241.28f, 2.890f},
+    {2469.4f, -2947.6f, 241.28f, 2.576f},
+    // Mograine (Baron) waypoints
+    {2553.8f, -2968.4f, 241.33f, 5.757f},
+    {2564.3f, -2972.5f, 241.33f, 5.890f},
+    {2583.9f, -2971.6f, 241.35f, 0.008f},
+    // Sir waypoints
+    {2534.5f, -2921.7f, 241.53f, 1.363f},
+    {2523.5f, -2902.8f, 241.28f, 2.095f},
+    {2517.8f, -2896.6f, 241.28f, 2.315f}
+};
 
 class boss_four_horsemen_40 : public CreatureScript
 {
@@ -124,6 +148,8 @@ public:
         }
 
         EventMap events;
+        uint8 currentWaypoint{};
+        uint8 movementPhase{};
         uint8 horsemanId;
         bool doneFirstShieldWall;
 
@@ -131,16 +157,55 @@ public:
         {
             if (me->GetExactDist(2535.1f, -2968.7f, 241.3f) > 100.0f)
             {
-                EnterEvadeMode();
+                EnterEvadeMode(EVADE_REASON_OTHER);
                 return false;
             }
             return true;
+        }
+
+        void MoveToCorner()
+        {
+            switch (me->GetEntry())
+            {
+                case NPC_THANE_KORTHAZZ_40:
+                    currentWaypoint = 0;
+                    break;
+                case NPC_LADY_BLAUMEUX_40:
+                    currentWaypoint = 3;
+                    break;
+                case NPC_HIGHLORD_MOGRAINE_40:
+                    currentWaypoint = 6;
+                    break;
+                case NPC_SIR_ZELIEK_40:
+                    currentWaypoint = 9;
+                    break;
+            }
+            me->GetMotionMaster()->MovePoint(currentWaypoint, WaypointPositions[currentWaypoint]);
+        }
+
+        void EnterEvadeMode(EvadeReason why = EVADE_REASON_OTHER) override
+        {
+            if (why == EVADE_REASON_BOUNDARY)
+            {
+                if (Creature* cr = instance->GetCreature(DATA_BARON_RIVENDARE_BOSS))
+                    cr->AI()->EnterEvadeMode(EVADE_REASON_OTHER);
+                if (Creature* cr = instance->GetCreature(DATA_LADY_BLAUMEUX_BOSS))
+                    cr->AI()->EnterEvadeMode(EVADE_REASON_OTHER);
+                if (Creature* cr = instance->GetCreature(DATA_SIR_ZELIEK_BOSS))
+                    cr->AI()->EnterEvadeMode(EVADE_REASON_OTHER);
+                if (Creature* cr = instance->GetCreature(DATA_THANE_KORTHAZZ_BOSS))
+                    cr->AI()->EnterEvadeMode(EVADE_REASON_OTHER);
+            }
+            BossAI::EnterEvadeMode();
         }
 
         void Reset() override
         {
             BossAI::Reset();
             me->SetPosition(me->GetHomePosition());
+            movementPhase = MOVE_PHASE_NONE;
+            currentWaypoint = 0;
+            me->SetReactState(REACT_AGGRESSIVE);
             events.Reset();
             events.RescheduleEvent(EVENT_MARK_CAST, 20s);
             events.RescheduleEvent(EVENT_BERSERK, 600s);
@@ -202,21 +267,78 @@ public:
         void JustEngagedWith(Unit* who) override
         {
             BossAI::JustEngagedWith(who);
-            Talk(SAY_AGGRO);
+            if (movementPhase == MOVE_PHASE_NONE)
+            {
+                Talk(SAY_AGGRO);
+                me->SetReactState(REACT_PASSIVE);
+                movementPhase = MOVE_PHASE_STARTED;
+                me->SetSpeed(MOVE_RUN, me->GetSpeedRate(MOVE_RUN), true);
+                MoveToCorner();
+            }
             events.ScheduleEvent(EVENT_HEALTH_CHECK, 1s);
+        }
+
+        void MovementInform(uint32 type, uint32 id) override
+        {
+            if (type != POINT_MOTION_TYPE)
+                return;
+
+            // final waypoint
+            if (id % 3 == 2)
+            {
+                movementPhase = MOVE_PHASE_FINISHED;
+                me->SetReactState(REACT_AGGRESSIVE);
+                me->SetInCombatWithZone();
+                if (!UpdateVictim())
+                {
+                    EnterEvadeMode(EVADE_REASON_NO_HOSTILES);
+                    return;
+                }
+                if (me->GetEntry() == NPC_LADY_BLAUMEUX_40 || me->GetEntry() == NPC_SIR_ZELIEK_40)
+                {
+                    me->GetMotionMaster()->Clear(false);
+                    me->GetMotionMaster()->MoveIdle();
+                }
+                return;
+            }
+            currentWaypoint = id + 1;
+        }
+
+        void AttackStart(Unit* who) override
+        {
+            if (movementPhase != MOVE_PHASE_FINISHED)
+                return;
+
+            if (me->GetEntry() == NPC_LADY_BLAUMEUX_40 || me->GetEntry() == NPC_SIR_ZELIEK_40)
+                me->Attack(who, false);
+            else
+                ScriptedAI::AttackStart(who);
         }
 
         void UpdateAI(uint32 diff) override
         {
+            // advance along the waypoint path while walking out to the corner
+            if (movementPhase == MOVE_PHASE_STARTED && currentWaypoint)
+            {
+                me->GetMotionMaster()->MovePoint(currentWaypoint, WaypointPositions[currentWaypoint]);
+                currentWaypoint = 0;
+            }
+
+            // no marks/spells/shield wall until the horseman reaches its corner
+            if (movementPhase < MOVE_PHASE_FINISHED)
+                return;
+
             if (!IsInRoom())
                 return;
 
             if (!UpdateVictim())
                 return;
 
-            if (Unit* victim = me->GetVictim())
-                if (!me->IsWithinDistInMap(victim, VISIBILITY_DISTANCE_NORMAL))
-                    me->CastSpell(victim, SPELL_SUMMON_PLAYER, true);
+            // melee horsemen pull back kiting targets; rooted casters stay put
+            if (horsemanId != HORSEMAN_BLAUMEUX && horsemanId != HORSEMAN_ZELIEK)
+                if (Unit* victim = me->GetVictim())
+                    if (!me->IsWithinDistInMap(victim, VISIBILITY_DISTANCE_NORMAL))
+                        me->CastSpell(victim, SPELL_SUMMON_PLAYER, true);
 
             events.Update(diff);
             if (me->HasUnitState(UNIT_STATE_CASTING))
