@@ -683,8 +683,12 @@ public:
 
     bool OnPlayerBeforeTeleport(Player* player, uint32 mapid, float x, float y, float z, float /*orientation*/, uint32 /*options*/, Unit* /*target*/) override
     {
-        if (!player || !player->IsInWorld())
+        if (!player)
             return false;
+
+        // Not in world means between maps. The core only teleports such a player as a fallback (homebind after a failed worldport ack), and refusing it strands the player on no map for the session.
+        if (!player->IsInWorld())
+            return true;
 
         if (!sIndividualProgression->enabled || player->IsGameMaster() || !sIndividualProgression->isNormalAccount(player))
             return true;
@@ -1227,7 +1231,59 @@ public:
             }
         }
 
-        ApplyKillProgression(killer, killed);
+        Group* group = killer->GetGroup();
+        
+        if (killed->GetCreatureTemplate()->rank > CREATURE_ELITE_NORMAL)
+        {       
+            if (sIndividualProgression->disableDefaultProgression)
+            {
+                bool CustomCreatureKilled = false;
+                
+                if (group)
+                {
+                    for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+                    {
+                        Player* member = itr->GetSource();
+                        if (!member || !sIndividualProgression->isNormalAccount(member))
+                            continue;
+
+                        if (sIndividualProgression->checkCustomKillProgression(killer, killed))
+                            CustomCreatureKilled = true;
+                    }
+                }
+                else // no group
+                {
+                    if (sIndividualProgression->checkCustomKillProgression(killer, killed)) 
+                        CustomCreatureKilled = true;
+                }
+
+                if (CustomCreatureKilled)
+                    return;
+            }
+   
+            uint32 ENTRY_KILLED = killed->GetEntry();
+
+            if (group)
+            {
+                for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+                {
+                    Player* member = itr->GetSource();
+                    if (!member || !sIndividualProgression->isNormalAccount(member))
+                        continue;
+
+                    if (killer->IsAtLootRewardDistance(member))
+                    {
+                        if (!sIndividualProgression->hasCustomProgressionValue(ENTRY_KILLED))
+                            sIndividualProgression->checkKillProgression(member, killed);
+                    }
+                }
+            }
+            else // no group
+            {
+                if (!sIndividualProgression->hasCustomProgressionValue(ENTRY_KILLED))
+                    sIndividualProgression->checkKillProgression(killer, killed);
+            }
+        }
     }
 
     bool OnPlayerUpdateFishingSkill(Player* player, int32 /*skill*/, int32 /*zone_skill*/, int32 chance, int32 roll) override
