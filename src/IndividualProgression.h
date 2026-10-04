@@ -18,6 +18,8 @@
 #include "AreaDefines.h"
 #include "IWorld.h"
 #include <regex>
+#include <shared_mutex>
+#include <unordered_map>
 
 typedef std::unordered_map<uint32, uint32> questXpMapType;
 
@@ -134,6 +136,7 @@ enum ProgressionAchievements
     KAEL_THAS_KILL       = 696,
     ILLIDAN_KILL         = 697,
     KIL_JAEDEN_KILL      = 698,
+    YOGG_SARON_KILL      = 2893, // The Descent into Madness (25): Vezax + Yogg-Saron
     ANUB_ARAK_KILL       = 3916,
     LICH_KING_KILL       = 4597,
     HALION_KILL          = 4815
@@ -423,6 +426,7 @@ public:
     bool isExcludedAccount(Player* player);
     bool isBotAccount(Player* player);
     bool isNormalAccount(Player* player);
+    void CompileAccountRegexes();
     void SyncBotsProgressionToLeader(Group* group);
     bool isAttuned(Player* player);
     bool isPlayerInDungeonOrRaid(Player* player);
@@ -440,6 +444,22 @@ public:
     static void RemovePlayerAchievement(uint16 playerGUID, uint16 achievementId);
     static float ComputeVanillaAdjustment(uint8 playerLevel, float configAdjustmentValue);
     static uint8 GetAccountProgression(uint32 accountId);
+
+private:
+    struct AccountKind
+    {
+        bool excluded = false;
+        bool bot = false;
+    };
+
+    // Spell casts, heals and visibility checks all ask this on map threads, and the name
+    // lookup is a synchronous auth DB query, so each account is matched once.
+    // False when the account name isn't found, leaving kind untouched.
+    bool GetAccountKind(Player* player, AccountKind& kind);
+
+    std::regex excludedAccountsRe, botAccountsRe;
+    std::unordered_map<uint32, AccountKind> accountKinds;
+    std::shared_mutex accountKindsLock;
 };
 
 #define sIndividualProgression IndividualProgression::instance()

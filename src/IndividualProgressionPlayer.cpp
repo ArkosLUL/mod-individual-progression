@@ -2,6 +2,108 @@
 #include "naxxramas_40.h"
 #include "Spell.h"
 
+static void ApplyKillProgression(Player* killer, Creature* killed)
+{
+    Group* group = killer->GetGroup();
+    
+    if (killed->GetCreatureTemplate()->rank > CREATURE_ELITE_NORMAL)
+    {       
+        if (sIndividualProgression->disableDefaultProgression)
+        {
+            bool CustomCreatureKilled = false;
+            
+            if (group)
+            {
+                for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+                {
+                    Player* member = itr->GetSource();
+                    if (!member || !sIndividualProgression->isNormalAccount(member))
+                        continue;
+
+                    if (sIndividualProgression->checkCustomKillProgression(killer, killed))
+                        CustomCreatureKilled = true;
+                }
+            }
+            else // no group
+            {
+                if (sIndividualProgression->checkCustomKillProgression(killer, killed)) 
+                    CustomCreatureKilled = true;
+            }
+
+            if (CustomCreatureKilled)
+                return;
+        }
+   
+        if (killed->GetEntry() == COLOSSUS_ZORA || killed->GetEntry() == COLOSSUS_REGAL || killed->GetEntry() == COLOSSUS_ASHI)
+        {
+            // no group
+            if (killed->GetEntry() == COLOSSUS_ZORA)
+                killer->CompleteQuest(QUEST_COLOSSUS_ZORA);
+            else if (killed->GetEntry() == COLOSSUS_REGAL)
+                killer->CompleteQuest(QUEST_COLOSSUS_REGAL);
+            else if (killed->GetEntry() == COLOSSUS_ASHI)
+                killer->CompleteQuest(QUEST_COLOSSUS_ASHI);    
+           
+            if (group)
+            {
+                for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+                {
+                    Player* member = itr->GetSource();
+                    if (!member || !sIndividualProgression->isNormalAccount(member))
+                        continue;
+
+                    if (killed->GetEntry() == COLOSSUS_ZORA)
+                        member->CompleteQuest(QUEST_COLOSSUS_ZORA);
+                    else if (killed->GetEntry() == COLOSSUS_REGAL)
+                        member->CompleteQuest(QUEST_COLOSSUS_REGAL);
+                    else if (killed->GetEntry() == COLOSSUS_ASHI)
+                        member->CompleteQuest(QUEST_COLOSSUS_ASHI);
+                }
+            }
+            return;
+        }
+
+        uint32 ENTRY_KILLED = killed->GetEntry();
+
+        if (group)
+        {
+            for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+            {
+                Player* member = itr->GetSource();
+                if (!member || !sIndividualProgression->isNormalAccount(member))
+                    continue;
+
+                if (killer->IsAtLootRewardDistance(member))
+                {
+                    if (!sIndividualProgression->hasCustomProgressionValue(ENTRY_KILLED))
+                        sIndividualProgression->checkKillProgression(member, killed);
+                }
+            }
+        }
+        else // no group
+        {
+            if (!sIndividualProgression->hasCustomProgressionValue(ENTRY_KILLED))
+                sIndividualProgression->checkKillProgression(killer, killed);
+        }
+    }
+}
+
+// same fallback Unit::Kill uses to pick who gets the loot
+static Player* FindKillCredit(Creature* killed)
+{
+    if (Player* recipient = killed->GetLootRecipient())
+        if (recipient->IsInMap(killed))
+            return recipient;
+
+    if (Group* group = killed->GetLootRecipientGroup())
+        for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
+            if (Player* member = itr->GetSource())
+                if (member->IsAtLootRewardDistance(killed))
+                    return member;
+
+    return nullptr;
+}
+
 class IndividualPlayerProgression : public PlayerScript
 {
 
@@ -1125,88 +1227,7 @@ public:
             }
         }
 
-        Group* group = killer->GetGroup();
-        
-        if (killed->GetCreatureTemplate()->rank > CREATURE_ELITE_NORMAL)
-        {       
-            if (sIndividualProgression->disableDefaultProgression)
-            {
-                bool CustomCreatureKilled = false;
-                
-                if (group)
-                {
-                    for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
-                    {
-                        Player* member = itr->GetSource();
-                        if (!member || !sIndividualProgression->isNormalAccount(member))
-                            continue;
-
-                        if (sIndividualProgression->checkCustomKillProgression(killer, killed))
-                            CustomCreatureKilled = true;
-                    }
-                }
-                else // no group
-                {
-                    if (sIndividualProgression->checkCustomKillProgression(killer, killed)) 
-                        CustomCreatureKilled = true;
-                }
-
-                if (CustomCreatureKilled)
-                    return;
-            }
-   
-            if (killed->GetEntry() == COLOSSUS_ZORA || killed->GetEntry() == COLOSSUS_REGAL || killed->GetEntry() == COLOSSUS_ASHI)
-            {
-                // no group
-                if (killed->GetEntry() == COLOSSUS_ZORA)
-                    killer->CompleteQuest(QUEST_COLOSSUS_ZORA);
-                else if (killed->GetEntry() == COLOSSUS_REGAL)
-                    killer->CompleteQuest(QUEST_COLOSSUS_REGAL);
-                else if (killed->GetEntry() == COLOSSUS_ASHI)
-                    killer->CompleteQuest(QUEST_COLOSSUS_ASHI);    
-               
-                if (group)
-                {
-                    for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
-                    {
-                        Player* member = itr->GetSource();
-                        if (!member || !sIndividualProgression->isNormalAccount(member))
-                            continue;
-
-                        if (killed->GetEntry() == COLOSSUS_ZORA)
-                            member->CompleteQuest(QUEST_COLOSSUS_ZORA);
-                        else if (killed->GetEntry() == COLOSSUS_REGAL)
-                            member->CompleteQuest(QUEST_COLOSSUS_REGAL);
-                        else if (killed->GetEntry() == COLOSSUS_ASHI)
-                            member->CompleteQuest(QUEST_COLOSSUS_ASHI);
-                    }
-                }
-                return;
-            }
-
-            uint32 ENTRY_KILLED = killed->GetEntry();
-
-            if (group)
-            {
-                for (GroupReference* itr = group->GetFirstMember(); itr != nullptr; itr = itr->next())
-                {
-                    Player* member = itr->GetSource();
-                    if (!member || !sIndividualProgression->isNormalAccount(member))
-                        continue;
-
-                    if (killer->IsAtLootRewardDistance(member))
-                    {
-                        if (!sIndividualProgression->hasCustomProgressionValue(ENTRY_KILLED))
-                            sIndividualProgression->checkKillProgression(member, killed);
-                    }
-                }
-            }
-            else // no group
-            {
-                if (!sIndividualProgression->hasCustomProgressionValue(ENTRY_KILLED))
-                    sIndividualProgression->checkKillProgression(killer, killed);
-            }
-        }
+        ApplyKillProgression(killer, killed);
     }
 
     bool OnPlayerUpdateFishingSkill(Player* player, int32 /*skill*/, int32 /*zone_skill*/, int32 chance, int32 roll) override
@@ -1408,6 +1429,25 @@ class IndividualPlayerProgression_UnitScript : public UnitScript
 {
 public:
     IndividualPlayerProgression_UnitScript() : UnitScript("IndividualPlayerProgression_UnitScript") { }
+
+    void OnUnitDeath(Unit* unit, Unit* killer) override
+    {
+        // a player's own killing blow already went through OnPlayerCreatureKill
+        if (!sIndividualProgression->enabled || !unit || (killer && killer->IsPlayer()))
+            return;
+
+        Creature* killed = unit->ToCreature();
+        if (!killed || killed->GetCreatureTemplate()->rank <= CREATURE_ELITE_NORMAL)
+            return;
+
+        // pets, totems and scripted deaths like Yogg-Saron's KillSelf() never fire OnPlayerCreatureKill
+        Player* credited = killer ? killer->GetCharmerOrOwnerPlayerOrPlayerItself() : nullptr;
+        if (!credited)
+            credited = FindKillCredit(killed);
+
+        if (credited && credited->IsInWorld())
+            ApplyKillProgression(credited, killed);
+    }
 
     void ModifyHealReceived(Unit* /*target*/, Unit *healer, uint32 &heal, SpellInfo const *spellInfo) override
     {

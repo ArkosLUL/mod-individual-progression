@@ -364,16 +364,58 @@ bool IndividualProgression::isAttuned(Player* player)
         return false;
 }
 
+void IndividualProgression::CompileAccountRegexes()
+{
+    std::unique_lock lock(accountKindsLock);
+
+    try
+    {
+        std::regex excluded(excludedAccountsRegex);
+        std::regex bot(botAccountsRegex);
+        excludedAccountsRe = std::move(excluded);
+        botAccountsRe = std::move(bot);
+    }
+    catch (std::regex_error const& e)
+    {
+        LOG_ERROR("module", "IndividualProgression: invalid account regex, keeping the previous one: {}", e.what());
+    }
+
+    accountKinds.clear();
+}
+
+bool IndividualProgression::GetAccountKind(Player* player, AccountKind& kind)
+{
+    uint32 const accountId = player->GetSession()->GetAccountId();
+
+    {
+        std::shared_lock lock(accountKindsLock);
+        auto const itr = accountKinds.find(accountId);
+        if (itr != accountKinds.end())
+        {
+            kind = itr->second;
+            return true;
+        }
+    }
+
+    // no lock held over the DB round trip. Not found isn't cached, a failed query looks the same
+    std::string accountName;
+    if (!AccountMgr::GetName(accountId, accountName))
+        return false;
+
+    std::unique_lock lock(accountKindsLock);
+    kind.excluded = std::regex_match(accountName, excludedAccountsRe);
+    kind.bot = std::regex_match(accountName, botAccountsRe);
+    accountKinds.try_emplace(accountId, kind);
+    return true;
+}
+
 bool IndividualProgression::isExcludedAccount(Player* player)
 {
     if (!player)
         return false;
 
-    std::string accountName;
-    bool accountNameFound = AccountMgr::GetName(player->GetSession()->GetAccountId(), accountName);
-    std::regex excludedAccountsRegex(sIndividualProgression->excludedAccountsRegex);
-
-    return (accountNameFound && std::regex_match(accountName, excludedAccountsRegex));
+    AccountKind kind;
+    return GetAccountKind(player, kind) && kind.excluded;
 }
 
 bool IndividualProgression::isBotAccount(Player* player)
@@ -381,11 +423,8 @@ bool IndividualProgression::isBotAccount(Player* player)
     if (!player)
         return false;
 
-    std::string accountName;
-    bool accountNameFound = AccountMgr::GetName(player->GetSession()->GetAccountId(), accountName);
-    std::regex botAccountsRegex(sIndividualProgression->botAccountsRegex);
-
-    return (accountNameFound && std::regex_match(accountName, botAccountsRegex));
+    AccountKind kind;
+    return GetAccountKind(player, kind) && kind.bot;
 }
 
 bool IndividualProgression::isNormalAccount(Player* player)
@@ -393,10 +432,10 @@ bool IndividualProgression::isNormalAccount(Player* player)
     if (!player)
         return false;
 
-    if (sIndividualProgression->isExcludedAccount(player) || sIndividualProgression->isBotAccount(player))
-        return false;
-
-    return true;
+    // an account whose name isn't found counts as normal
+    AccountKind kind;
+    GetAccountKind(player, kind);
+    return !kind.excluded && !kind.bot;
 }
 
 bool IndividualProgression::isPlayerInDungeonOrRaid(Player* player)
@@ -754,6 +793,7 @@ void IndividualProgression::checkIPProgression(Player* killer)
         { HALION_KILL,        PROGRESSION_WOTLK_TIER_5   },
         { LICH_KING_KILL,     PROGRESSION_WOTLK_TIER_4   },
         { ANUB_ARAK_KILL,     PROGRESSION_WOTLK_TIER_3   },
+        { YOGG_SARON_KILL,    PROGRESSION_WOTLK_TIER_2   },
         { KEL_THUZAD_KILL,    PROGRESSION_WOTLK_TIER_1   },
         { KIL_JAEDEN_KILL,    PROGRESSION_TBC_TIER_5     },
 //      { ZUL_JIN_KILL,       PROGRESSION_TBC_TIER_4     },
@@ -1086,6 +1126,7 @@ private:
         sIndividualProgression->BotOnlyAdjustments = sConfigMgr->GetOption<bool>("IndividualProgression.BotOnlyAdjustments", false);
         sIndividualProgression->excludedAccountsRegex = sConfigMgr->GetOption<std::string>("IndividualProgression.ExcludedAccountsRegex", "");
         sIndividualProgression->botAccountsRegex = sConfigMgr->GetOption<std::string>("IndividualProgression.BotAccountsRegex", "^RNDBOT.*");
+        sIndividualProgression->CompileAccountRegexes();
         sIndividualProgression->EnableSetRepCommand = sConfigMgr->GetOption<bool>("IndividualProgression.EnableSetRepCommand", false);
         sIndividualProgression->EnableAllSpellRanks = sConfigMgr->GetOption<bool>("IndividualProgression.EnableAllSpellRanks", false);
         sIndividualProgression->LimitedSetRepCommand = sConfigMgr->GetOption<bool>("IndividualProgression.LimitedSetRepCommand", true);
