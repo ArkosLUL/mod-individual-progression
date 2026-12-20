@@ -30,6 +30,7 @@
 #include "molten_core.h"
 
 #include "ProgressionSystem.h"
+#include "SpellHistory.h"
 
 MinionData const minionData[] =
         {
@@ -514,7 +515,7 @@ public:
             instance->DoAction(ACTION_CHECK_RUNES);
         }
 
-        if (uint32 cooldown = player->GetSpellHistory()->GetRemainingCooldown(SPELL_AQUAL_QUINTESSENCE))
+        if (player->GetSpellHistory()->HasCooldown(SPELL_AQUAL_QUINTESSENCE))
         {
             int32 cooldownredux = sConfigMgr->GetOption<int>("IndividualProgression.MoltenCore.AqualEssenceCooldownReduction", 0);
             player->GetSpellHistory()->ModifyCooldown(SPELL_AQUAL_QUINTESSENCE, -(cooldownredux * MINUTE * IN_MILLISECONDS));

@@ -426,9 +426,11 @@ public:
     void CheckAdjustments(Player* player) const;
     bool hasCustomProgressionValue(uint32 creatureEntry);
     bool isExcludedAccount(Player* player);
+    bool isExcludedAccount(uint32 accountId);
     bool isBotAccount(Player* player);
+    bool isBotAccount(uint32 accountId);
     bool isNormalAccount(Player* player);
-    void CompileAccountRegexes();
+    void LoadAccountRegexes();
     void SyncBotsProgressionToLeader(Group* group);
     bool isAttuned(Player* player);
     bool isPlayerInDungeonOrRaid(Player* player);
@@ -451,20 +453,19 @@ public:
     static uint8 GetAccountProgression(uint32 accountId);
 
 private:
-    struct AccountKind
+    struct AccountMatch
     {
         bool excluded = false;
         bool bot = false;
     };
 
-    // Spell casts, heals and visibility checks all ask this on map threads, and the name
-    // lookup is a synchronous auth DB query, so each account is matched once.
-    // False when the account name isn't found, leaving kind untouched.
-    bool GetAccountKind(Player* player, AccountKind& kind);
+    AccountMatch GetAccountMatch(uint32 accountId);
 
-    std::regex excludedAccountsRe, botAccountsRe;
-    std::unordered_map<uint32, AccountKind> accountKinds;
-    std::shared_mutex accountKindsLock;
+    // excludedAccountsRegex and botAccountsRegex compiled once per config load, and what each
+    // account name matched. The damage and healing hooks ask on map update threads.
+    std::regex _excludedAccountsRegex, _botAccountsRegex;
+    std::unordered_map<uint32, AccountMatch> _accountMatchCache;
+    std::shared_mutex _accountMatchLock;
 };
 
 #define sIndividualProgression IndividualProgression::instance()

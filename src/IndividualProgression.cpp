@@ -369,49 +369,50 @@ bool IndividualProgression::isAttuned(Player* player)
         return false;
 }
 
-void IndividualProgression::CompileAccountRegexes()
+void IndividualProgression::LoadAccountRegexes()
 {
-    std::unique_lock lock(accountKindsLock);
-
-    try
+    auto compile = [](std::string const& option, std::string const& pattern)
     {
-        std::regex excluded(excludedAccountsRegex);
-        std::regex bot(botAccountsRegex);
-        excludedAccountsRe = std::move(excluded);
-        botAccountsRe = std::move(bot);
-    }
-    catch (std::regex_error const& e)
-    {
-        LOG_ERROR("module", "IndividualProgression: invalid account regex, keeping the previous one: {}", e.what());
-    }
+        try
+        {
+            return std::regex(pattern);
+        }
+        catch (std::regex_error const& e)
+        {
+            LOG_ERROR("module", "IndividualProgression: {} \"{}\" is not a valid regular expression ({}). No account will match it.", option, pattern, e.what());
+            return std::regex();
+        }
+    };
 
-    accountKinds.clear();
+    std::regex excluded = compile("IndividualProgression.ExcludedAccountsRegex", excludedAccountsRegex);
+    std::regex bot = compile("IndividualProgression.BotAccountsRegex", botAccountsRegex);
+
+    std::unique_lock<std::shared_mutex> lock(_accountMatchLock);
+    _excludedAccountsRegex = std::move(excluded);
+    _botAccountsRegex = std::move(bot);
+    _accountMatchCache.clear();
 }
 
-bool IndividualProgression::GetAccountKind(Player* player, AccountKind& kind)
+IndividualProgression::AccountMatch IndividualProgression::GetAccountMatch(uint32 accountId)
 {
-    uint32 const accountId = player->GetSession()->GetAccountId();
-
     {
-        std::shared_lock lock(accountKindsLock);
-        auto const itr = accountKinds.find(accountId);
-        if (itr != accountKinds.end())
-        {
-            kind = itr->second;
-            return true;
-        }
+        std::shared_lock<std::shared_mutex> lock(_accountMatchLock);
+        auto itr = _accountMatchCache.find(accountId);
+        if (itr != _accountMatchCache.end())
+            return itr->second;
     }
 
-    // no lock held over the DB round trip. Not found isn't cached, a failed query looks the same
+    // AccountMgr::GetName is a blocking login database query, so it runs without the lock held
     std::string accountName;
     if (!AccountMgr::GetName(accountId, accountName))
-        return false;
+        return {};
 
-    std::unique_lock lock(accountKindsLock);
-    kind.excluded = std::regex_match(accountName, excludedAccountsRe);
-    kind.bot = std::regex_match(accountName, botAccountsRe);
-    accountKinds.try_emplace(accountId, kind);
-    return true;
+    std::unique_lock<std::shared_mutex> lock(_accountMatchLock);
+    AccountMatch match;
+    match.excluded = std::regex_match(accountName, _excludedAccountsRegex);
+    match.bot = std::regex_match(accountName, _botAccountsRegex);
+    _accountMatchCache[accountId] = match;
+    return match;
 }
 
 bool IndividualProgression::isExcludedAccount(Player* player)
@@ -419,8 +420,12 @@ bool IndividualProgression::isExcludedAccount(Player* player)
     if (!player)
         return false;
 
-    AccountKind kind;
-    return GetAccountKind(player, kind) && kind.excluded;
+    return isExcludedAccount(player->GetSession()->GetAccountId());
+}
+
+bool IndividualProgression::isExcludedAccount(uint32 accountId)
+{
+    return GetAccountMatch(accountId).excluded;
 }
 
 bool IndividualProgression::isBotAccount(Player* player)
@@ -428,8 +433,12 @@ bool IndividualProgression::isBotAccount(Player* player)
     if (!player)
         return false;
 
-    AccountKind kind;
-    return GetAccountKind(player, kind) && kind.bot;
+    return isBotAccount(player->GetSession()->GetAccountId());
+}
+
+bool IndividualProgression::isBotAccount(uint32 accountId)
+{
+    return GetAccountMatch(accountId).bot;
 }
 
 bool IndividualProgression::isNormalAccount(Player* player)
@@ -437,10 +446,10 @@ bool IndividualProgression::isNormalAccount(Player* player)
     if (!player)
         return false;
 
-    // an account whose name isn't found counts as normal
-    AccountKind kind;
-    GetAccountKind(player, kind);
-    return !kind.excluded && !kind.bot;
+    if (sIndividualProgression->isExcludedAccount(player) || sIndividualProgression->isBotAccount(player))
+        return false;
+
+    return true;
 }
 
 bool IndividualProgression::isPlayerInDungeonOrRaid(Player* player)
@@ -1136,7 +1145,7 @@ private:
         sIndividualProgression->BotOnlyAdjustments = sConfigMgr->GetOption<bool>("IndividualProgression.BotOnlyAdjustments", false);
         sIndividualProgression->excludedAccountsRegex = sConfigMgr->GetOption<std::string>("IndividualProgression.ExcludedAccountsRegex", "");
         sIndividualProgression->botAccountsRegex = sConfigMgr->GetOption<std::string>("IndividualProgression.BotAccountsRegex", "^RNDBOT.*");
-        sIndividualProgression->CompileAccountRegexes();
+        sIndividualProgression->LoadAccountRegexes();
         sIndividualProgression->EnableSetRepCommand = sConfigMgr->GetOption<bool>("IndividualProgression.EnableSetRepCommand", false);
         sIndividualProgression->EnableAllSpellRanks = sConfigMgr->GetOption<bool>("IndividualProgression.EnableAllSpellRanks", false);
         sIndividualProgression->LimitedSetRepCommand = sConfigMgr->GetOption<bool>("IndividualProgression.LimitedSetRepCommand", true);
